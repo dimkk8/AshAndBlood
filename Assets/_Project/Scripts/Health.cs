@@ -19,6 +19,13 @@ public class Health : MonoBehaviour
     [Tooltip("Временная надпись с HP над персонажем")]
     public bool showDebugHp = true;
 
+    [Header("Автоматическая точка возрождения (только игроки)")]
+    public bool autoRespawnPoint = true;
+    [Tooltip("Как часто запоминается безопасная точка, сек")]
+    public float safePointInterval = 0.25f;
+    [Tooltip("Рядом с врагами в этом радиусе точка не запоминается")]
+    public float safePointEnemyRadius = 3f;
+
     public int Current { get; private set; }
     public bool IsDead { get; private set; }
     public float LastDamageTime { get; private set; } = -999f;
@@ -31,6 +38,7 @@ public class Health : MonoBehaviour
     Vector3 spawnPosition;
     float invulnerableUntil;
     int checkpointOrder = -1;
+    float nextSafeCheck;
     static GUIStyle labelStyle;
 
     void Awake()
@@ -49,7 +57,30 @@ public class Health : MonoBehaviour
         {
             Current = 0;
             Die();
+            return;
         }
+        TrackSafePoint();
+    }
+
+    // Постоянно запоминаем последнее безопасное место: новое заменяет старое.
+    // Возрождение и возврат после падения в яму идут именно туда.
+    void TrackSafePoint()
+    {
+        if (!autoRespawnPoint || team != Team.Player || IsDead || pc == null) return;
+        if (Time.time < nextSafeCheck) return;
+        nextSafeCheck = Time.time + safePointInterval;
+
+        if (pc.IsDashing || pc.IsStunned || !pc.IsStandingSecurely()) return;
+
+        // Не запоминаем места рядом с живыми врагами
+        Collider2D[] near = Physics2D.OverlapCircleAll(transform.position, safePointEnemyRadius);
+        foreach (var c in near)
+        {
+            Health other = c.GetComponentInParent<Health>();
+            if (other != null && other.team == Team.Enemy && !other.IsDead) return;
+        }
+
+        spawnPosition = transform.position;
     }
 
     // Возвращает true, если урон прошёл
@@ -97,6 +128,21 @@ public class Health : MonoBehaviour
         if (IsDead) return;
         Current = 0;
         Die();
+    }
+
+    // Текущая точка возрождения (её же сохраняем на диск)
+    public Vector3 RespawnPosition { get { return spawnPosition; } }
+
+    // Перенос персонажа в точку (при загрузке сохранения): точка возрождения тоже обновляется
+    public void TeleportTo(Vector3 pos)
+    {
+        transform.position = pos;
+        spawnPosition = pos;
+        if (rb != null)
+        {
+            rb.position = pos;
+            rb.linearVelocity = Vector2.zero;
+        }
     }
 
     IEnumerator Flash()

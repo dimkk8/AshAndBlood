@@ -66,7 +66,11 @@ public class PlayerController : MonoBehaviour
 
     public event System.Action AttackPressed;
 
-    public void UnlockDash() { dashUnlocked = true; }
+    public void UnlockDash()
+    {
+        dashUnlocked = true;
+        GameProgress.DashUnlocked = true;
+    }
 
     void Reset()
     {
@@ -80,6 +84,14 @@ public class PlayerController : MonoBehaviour
         sr = GetComponent<SpriteRenderer>();
         if (sr != null) baseColor = sr.color;
         if (groundLayer.value == 0) groundLayer = LayerMask.GetMask("Ground");
+
+        // Без трения: персонаж не «залипает» на стенах при прыжке с упором в блок.
+        // Разгоном и торможением на земле управляет сам скрипт.
+        col.sharedMaterial = new PhysicsMaterial2D("PlayerNoFriction") { friction = 0f, bounciness = 0f };
+
+        // Способности общие и сохраняются между сценами
+        if (GameProgress.DashUnlocked) dashUnlocked = true;
+
         BuildInput();
     }
 
@@ -194,6 +206,19 @@ public class PlayerController : MonoBehaviour
         airDashAvailable = true;
         if (sr != null) sr.color = baseColor;
         rb.linearVelocity = Vector2.zero;
+    }
+
+    // Стоит ли персонаж на земле обеими «ногами» (не на самом краю)
+    public bool IsStandingSecurely()
+    {
+        if (!isGrounded) return false;
+        Bounds b = col.bounds;
+        float inset = 0.05f;
+        Vector2 left = new Vector2(b.min.x + inset, b.min.y + 0.1f);
+        Vector2 right = new Vector2(b.max.x - inset, b.min.y + 0.1f);
+        RaycastHit2D hitLeft = Physics2D.Raycast(left, Vector2.down, 0.3f, groundLayer);
+        RaycastHit2D hitRight = Physics2D.Raycast(right, Vector2.down, 0.3f, groundLayer);
+        return hitLeft.collider != null && hitRight.collider != null;
     }
 
     void CheckGround()

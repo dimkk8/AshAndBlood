@@ -1,149 +1,171 @@
 #if UNITY_EDITOR
+using System.Collections.Generic;
+using System.IO;
 using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
-using UnityEngine.Tilemaps;
 
+// Собирает сцену Prologue с нуля (без копирования других сцен и без Tilemap):
+// земля из блоков, игроки из префабов, декор, фон, враги, ворота, предмет рывка и выход.
 public static class BuildPrologue
 {
-    const string SourceScene = "Assets/_Project/Scenes/Test_Level.unity";
-    const string TargetScene = "Assets/_Project/Scenes/Prologue.unity";
-    const string TilePath = "Assets/_Project/Art/Tiles/Square_Ground.asset";
+    const string ScenePath = "Assets/_Project/Scenes/Prologue.unity";
+    const string SquarePath = "Assets/_Project/Art/Square.png";
+    const string PrefabFolder = "Assets/_Project/Prefabs";
 
     [MenuItem("Tools/Setup/Build Prologue Level")]
     public static void Build()
     {
         if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+        string previousScene = EditorSceneManager.GetActiveScene().path;
 
-        // Сцена Prologue создаётся как копия Test_Level (игроки и камера уже настроены)
-        if (AssetDatabase.LoadAssetAtPath<SceneAsset>(TargetScene) == null)
-        {
-            if (AssetDatabase.LoadAssetAtPath<SceneAsset>(SourceScene) == null)
-            {
-                Debug.LogError("[Prologue] Не найдена сцена " + SourceScene);
-                return;
-            }
-            if (!AssetDatabase.CopyAsset(SourceScene, TargetScene))
-            {
-                Debug.LogError("[Prologue] Не удалось скопировать сцену.");
-                return;
-            }
-            AssetDatabase.Refresh();
-        }
+        EnsureFolder("Assets/_Project/Scenes");
+        EnsureFolder("Assets/_Project/Art");
+        EnsureFolder(PrefabFolder);
+        EnsureLayer("Ground");
 
-        var scene = EditorSceneManager.OpenScene(TargetScene, OpenSceneMode.Single);
+        Sprite square = EnsureSquareSprite();
+        // Если положить свою картинку в Resources/Game/ground, блоки возьмут её; иначе плоский цвет
+        Sprite groundSprite = Resources.Load<Sprite>("Game/ground");
 
-        var p1 = GameObject.Find("Player");
-        var p2 = GameObject.Find("Player2");
-        var groundGo = GameObject.Find("Ground");
-        if (p1 == null || p2 == null || groundGo == null)
-        {
-            Debug.LogError("[Prologue] Нужны объекты Player, Player2 и Ground. Сначала выполни Tools → Setup → Add Combat And Player 2.");
-            return;
-        }
+        GameObject p1Prefab = CreatePlayerPrefab("Player", ControlScheme.Player1, new Color(1f, 0.55f, 0.1f), square);
+        GameObject p2Prefab = CreatePlayerPrefab("Player2", ControlScheme.Player2, new Color(0.4f, 1f, 0.4f), square);
 
-        var tile = AssetDatabase.LoadAssetAtPath<TileBase>(TilePath);
-        if (tile == null)
-        {
-            Debug.LogError("[Prologue] Не найдена плитка " + TilePath);
-            return;
-        }
-        Sprite sprite = p1.GetComponent<SpriteRenderer>().sprite;
+        var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-        // Убираем старое: тестовых врагов и прошлую версию пролога
-        foreach (var n in new[] { "Dummy", "Walker", "PrologueLevel" })
-        {
-            GameObject old;
-            while ((old = GameObject.Find(n)) != null) Object.DestroyImmediate(old);
-        }
+        // Камера
+        var camGo = new GameObject("Main Camera");
+        camGo.tag = "MainCamera";
+        var cam = camGo.AddComponent<Camera>();
+        cam.orthographic = true;
+        cam.orthographicSize = 9f;
+        cam.clearFlags = CameraClearFlags.SolidColor;
+        cam.backgroundColor = new Color(0.04f, 0.07f, 0.10f);
+        camGo.AddComponent<AudioListener>();
+        camGo.transform.position = new Vector3(2f, 4f, -10f);
+        camGo.AddComponent<CameraController>();
 
-        // Игроки: старт и закрытый рывок
+        // Игроки (из префабов)
+        var p1 = (GameObject)PrefabUtility.InstantiatePrefab(p1Prefab);
         p1.transform.position = new Vector3(2f, 1f, 0f);
+        var p2 = (GameObject)PrefabUtility.InstantiatePrefab(p2Prefab);
         p2.transform.position = new Vector3(0.5f, 1f, 0f);
-        LockDash(p1);
-        LockDash(p2);
 
-        // Земля
-        var tm = groundGo.GetComponent<Tilemap>();
-        tm.ClearAllTiles();
-        tm.color = new Color(0.55f, 0.6f, 0.7f);
+        // Фон
+        var vis = new GameObject("PrologueVisuals");
+        var bg = vis.AddComponent<ParallaxBackground>();
+        bg.levelMinX = -4f;
+        bg.levelMaxX = 132f;
 
-        Fill(tm, tile, -4, -3, -3, 12);   // левая стена
-        Fill(tm, tile, -2, 34, -3, -1);   // зона 1-2: пол
-        Fill(tm, tile, 23, 24, 0, 1);     // блок высотой 2 (первый прыжок)
-        // яма 1: x 35..37
-        Fill(tm, tile, 38, 43, -3, -1);
-        // яма 2: x 44..47
-        Fill(tm, tile, 48, 58, -3, -1);
-        Fill(tm, tile, 56, 58, 0, 1);     // ступенька на плато
-        Fill(tm, tile, 59, 100, -3, 3);   // плато (верх на y = 4): арена и рывок
-        // яма 3: x 101..109 (только рывком)
-        Fill(tm, tile, 110, 130, -3, 3);  // финальная платформа
-        Fill(tm, tile, 131, 132, -3, 12); // правая стена
-        tm.CompressBounds();
+        // Земля из блоков: имя, центр X, центр Y, ширина, высота
+        var terrain = new GameObject("Terrain").transform;
+        CreateBlock("Wall_Left",   terrain, -3f,    5f,    2f,  16f, groundSprite);
+        CreateBlock("Floor_1",     terrain, 16.5f, -1.5f, 37f,   3f, groundSprite);
+        CreateBlock("Step_Jump",   terrain, 24f,    1f,    2f,   2f, groundSprite);
+        CreateBlock("Floor_2",     terrain, 41f,   -1.5f,  6f,   3f, groundSprite);
+        CreateBlock("Floor_3",     terrain, 53.5f, -1.5f, 11f,   3f, groundSprite);
+        CreateBlock("Step_Up",     terrain, 57.5f,  1f,    3f,   2f, groundSprite);
+        CreateBlock("Plateau",     terrain, 80f,    0.5f, 42f,   7f, groundSprite);
+        CreateBlock("Platform_End", terrain, 120.5f, 0.5f, 21f,  7f, groundSprite);
+        CreateBlock("Wall_Right",  terrain, 132f,   5f,    2f,  16f, groundSprite);
 
-        // Всё остальное складываем в один корневой объект
-        var root = new GameObject("PrologueLevel").transform;
+        // Пропасти: яма 1 (x 35..38), яма 2 (x 44..48), яма 3 (x 101..110, только рывком)
+        var hazards = new GameObject("Hazards").transform;
+        MakeKillZone(hazards, 35, 37);
+        MakeKillZone(hazards, 44, 47);
+        MakeKillZone(hazards, 101, 109);
+        // Страховка: если что-то пойдёт не так и игрок провалится, он вернётся на безопасную точку
+        var voidZone = MakeTrigger("KillZone_Void", hazards, new Vector3(64f, -20f, 0f), new Vector2(170f, 4f));
+        voidZone.AddComponent<KillZone>();
 
-        // Пропасти
-        MakeKillZone(root, 35, 37);
-        MakeKillZone(root, 44, 47);
-        MakeKillZone(root, 101, 109);
+        // Игровые объекты
+        var level = new GameObject("PrologueLevel").transform;
 
-        // Чекпоинты (x, y возрождения)
-        MakeCheckpoint(root, 0, 33f, 1.2f);
-        MakeCheckpoint(root, 1, 54f, 1.2f);
-        MakeCheckpoint(root, 2, 92f, 5.2f);
-        MakeCheckpoint(root, 3, 99.5f, 5.2f);
+        var w1 = CreateWalker("Walker_1", level, new Vector3(68f, 4.6f, 0f), square);
+        var w2 = CreateWalker("Walker_2", level, new Vector3(78f, 4.6f, 0f), square);
 
-        // Арена: два врага и ворота
-        var w1 = CreateWalker("Walker_1", root, new Vector3(68f, 4.6f, 0f), sprite);
-        var w2 = CreateWalker("Walker_2", root, new Vector3(78f, 4.6f, 0f), sprite);
-
-        var gate = MakeBox("ArenaGate", root, new Vector3(89f, 8f, 0f), new Vector3(2f, 8f, 1f),
-            new Color(1f, 0.55f, 0.1f), sprite, 6);
+        var gate = MakeBox("ArenaGate", level, new Vector3(89f, 8f, 0f), new Vector3(2f, 8f, 1f),
+            new Color(1f, 0.55f, 0.1f), square, 6);
         gate.AddComponent<BoxCollider2D>();
         gate.layer = LayerMask.NameToLayer("Ground");
         var ag = gate.AddComponent<ArenaGate>();
         ag.enemies.Add(w1.GetComponent<Health>());
         ag.enemies.Add(w2.GetComponent<Health>());
 
-        // Предмет-способность: рывок
-        var pickup = MakeBox("DashPickup", root, new Vector3(96.5f, 5.5f, 0f), new Vector3(0.8f, 0.8f, 1f),
-            new Color(1f, 0.9f, 0.2f), sprite, 6);
+        var pickup = MakeBox("DashPickup", level, new Vector3(96.5f, 5.5f, 0f), new Vector3(0.8f, 0.8f, 1f),
+            new Color(1f, 0.9f, 0.2f), square, 6);
         pickup.transform.rotation = Quaternion.Euler(0f, 0f, 45f);
         var pc = pickup.AddComponent<BoxCollider2D>();
         pc.isTrigger = true;
         pickup.AddComponent<AbilityPickup>();
 
-        // Выход из пролога
-        var exit = MakeTrigger("LevelExit", root, new Vector3(127f, 7f, 0f), new Vector2(2f, 8f));
+        var exit = MakeTrigger("LevelExit", level, new Vector3(127f, 7f, 0f), new Vector2(2f, 8f));
         exit.AddComponent<LevelExit>();
 
+        ReportTerrain();
+
         EditorSceneManager.MarkSceneDirty(scene);
-        EditorSceneManager.SaveScene(scene);
-        Debug.Log("[Prologue] Уровень собран и сохранён: " + TargetScene + ". Нажми Play.");
+        EditorSceneManager.SaveScene(scene, ScenePath);
+        EnsureInBuildSettings(ScenePath);
+        AssetDatabase.SaveAssets();
+
+        if (!string.IsNullOrEmpty(previousScene) && previousScene != ScenePath
+            && AssetDatabase.LoadAssetAtPath<SceneAsset>(previousScene) != null)
+        {
+            SceneRepair.RestoreScene(previousScene);
+        }
+
+        Debug.Log("[Prologue] Уровень собран с нуля: " + ScenePath + ". Открой сцену Prologue или запусти игру из меню.");
     }
 
-    static void LockDash(GameObject go)
+    // ---------- Земля ----------
+
+    static GameObject CreateBlock(string blockName, Transform parent, float cx, float cy, float w, float h, Sprite ground)
     {
-        var pc = go.GetComponent<PlayerController>();
-        if (pc == null) return;
-        pc.dashUnlocked = false;
-        EditorUtility.SetDirty(pc);
+        var go = new GameObject(blockName);
+        go.transform.SetParent(parent, false);
+        go.transform.position = new Vector3(cx, cy, 0f);
+        go.layer = LayerMask.NameToLayer("Ground");
+
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = ground;
+        sr.drawMode = SpriteDrawMode.Tiled;
+        sr.tileMode = SpriteTileMode.Continuous;
+        sr.size = new Vector2(w, h);
+        sr.sortingOrder = 0;
+
+        var col = go.AddComponent<BoxCollider2D>();
+        col.size = new Vector2(w, h);
+        col.autoTiling = true;
+
+        // Компонент добавляется последним: он проверяет, что картинка и коллизия на месте
+        go.AddComponent<LevelBlock>();
+        return go;
     }
 
-    static void Fill(Tilemap tm, TileBase tile, int x0, int x1, int y0, int y1)
+    static void ReportTerrain()
     {
-        for (int x = x0; x <= x1; x++)
-            for (int y = y0; y <= y1; y++)
-                tm.SetTile(new Vector3Int(x, y, 0), tile);
+        var blocks = Object.FindObjectsByType<LevelBlock>(FindObjectsSortMode.None);
+        int bad = 0;
+        foreach (var b in blocks)
+        {
+            var sr = b.GetComponent<SpriteRenderer>();
+            var col = b.GetComponent<BoxCollider2D>();
+            if (sr == null || sr.sprite == null || col == null || !col.enabled)
+            {
+                bad++;
+                Debug.LogWarning("[Prologue] Проблемный блок земли: " + b.name);
+            }
+        }
+        Debug.Log("[Prologue] Блоков земли: " + blocks.Length + (bad == 0 ? ", у всех есть картинка и коллизия." : ", проблемных: " + bad));
     }
 
-    static GameObject MakeBox(string name, Transform parent, Vector3 pos, Vector3 scale, Color color, Sprite sprite, int order)
+    // ---------- Игровые объекты ----------
+
+    static GameObject MakeBox(string objName, Transform parent, Vector3 pos, Vector3 scale, Color color, Sprite sprite, int order)
     {
-        var go = new GameObject(name);
-        go.transform.SetParent(parent);
+        var go = new GameObject(objName);
+        go.transform.SetParent(parent, false);
         go.transform.position = pos;
         go.transform.localScale = scale;
         var r = go.AddComponent<SpriteRenderer>();
@@ -153,10 +175,10 @@ public static class BuildPrologue
         return go;
     }
 
-    static GameObject MakeTrigger(string name, Transform parent, Vector3 pos, Vector2 size)
+    static GameObject MakeTrigger(string objName, Transform parent, Vector3 pos, Vector2 size)
     {
-        var go = new GameObject(name);
-        go.transform.SetParent(parent);
+        var go = new GameObject(objName);
+        go.transform.SetParent(parent, false);
         go.transform.position = pos;
         var c = go.AddComponent<BoxCollider2D>();
         c.isTrigger = true;
@@ -172,15 +194,9 @@ public static class BuildPrologue
         go.AddComponent<KillZone>();
     }
 
-    static void MakeCheckpoint(Transform parent, int order, float x, float y)
+    static GameObject CreateWalker(string objName, Transform parent, Vector3 pos, Sprite sprite)
     {
-        var go = MakeTrigger("Checkpoint_" + order, parent, new Vector3(x, y, 0f), new Vector2(1.5f, 12f));
-        go.AddComponent<Checkpoint>().order = order;
-    }
-
-    static GameObject CreateWalker(string name, Transform parent, Vector3 pos, Sprite sprite)
-    {
-        var go = MakeBox(name, parent, pos, Vector3.one, new Color(0.7f, 0.3f, 0.9f), sprite, 5);
+        var go = MakeBox(objName, parent, pos, Vector3.one, new Color(0.7f, 0.3f, 0.9f), sprite, 5);
 
         var rb = go.AddComponent<Rigidbody2D>();
         rb.gravityScale = 4f;
@@ -199,6 +215,106 @@ public static class BuildPrologue
         go.AddComponent<EnemyWalker>();
         go.AddComponent<ContactDamage>();
         return go;
+    }
+
+    // ---------- Игроки ----------
+
+    static GameObject CreatePlayerPrefab(string playerName, ControlScheme scheme, Color color, Sprite sprite)
+    {
+        var go = new GameObject(playerName);
+        go.transform.localScale = new Vector3(0.8f, 1.6f, 1f);
+
+        var sr = go.AddComponent<SpriteRenderer>();
+        sr.sprite = sprite;
+        sr.color = color;
+        sr.sortingOrder = 10;
+
+        var rb = go.AddComponent<Rigidbody2D>();
+        rb.collisionDetectionMode = CollisionDetectionMode2D.Continuous;
+        rb.interpolation = RigidbodyInterpolation2D.Interpolate;
+        rb.freezeRotation = true;
+
+        go.AddComponent<BoxCollider2D>();
+
+        var pc = go.AddComponent<PlayerController>();
+        pc.scheme = scheme;
+        pc.dashUnlocked = false;
+
+        var h = go.AddComponent<Health>();
+        h.team = Team.Player;
+        h.maxHealth = 5;
+        h.invulnerabilityTime = 1f;
+        h.stunTime = 0.25f;
+
+        go.AddComponent<PlayerCombat>();
+
+        string path = PrefabFolder + "/" + playerName + ".prefab";
+        var prefab = PrefabUtility.SaveAsPrefabAsset(go, path);
+        Object.DestroyImmediate(go);
+        return prefab;
+    }
+
+    // ---------- Служебное ----------
+
+    static Sprite EnsureSquareSprite()
+    {
+        string full = Path.GetFullPath(SquarePath);
+        if (!File.Exists(full))
+        {
+            var tex = new Texture2D(32, 32, TextureFormat.RGBA32, false);
+            var px = new Color32[32 * 32];
+            for (int i = 0; i < px.Length; i++) px[i] = new Color32(255, 255, 255, 255);
+            tex.SetPixels32(px);
+            File.WriteAllBytes(full, tex.EncodeToPNG());
+            Object.DestroyImmediate(tex);
+            AssetDatabase.ImportAsset(SquarePath);
+        }
+
+        var imp = AssetImporter.GetAtPath(SquarePath) as TextureImporter;
+        if (imp != null && (imp.textureType != TextureImporterType.Sprite || imp.spriteImportMode != SpriteImportMode.Single))
+        {
+            imp.textureType = TextureImporterType.Sprite;
+            imp.spriteImportMode = SpriteImportMode.Single;
+            imp.spritePixelsPerUnit = 32;
+            imp.filterMode = FilterMode.Point;
+            imp.SaveAndReimport();
+        }
+        return AssetDatabase.LoadAssetAtPath<Sprite>(SquarePath);
+    }
+
+    static void EnsureFolder(string path)
+    {
+        if (AssetDatabase.IsValidFolder(path)) return;
+        string parent = Path.GetDirectoryName(path).Replace("\\", "/");
+        if (!AssetDatabase.IsValidFolder(parent)) EnsureFolder(parent);
+        AssetDatabase.CreateFolder(parent, Path.GetFileName(path));
+    }
+
+    static void EnsureLayer(string layerName)
+    {
+        var tagManager = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/TagManager.asset")[0]);
+        var layers = tagManager.FindProperty("layers");
+        for (int i = 6; i < layers.arraySize; i++)
+            if (layers.GetArrayElementAtIndex(i).stringValue == layerName) return;
+        for (int i = 6; i < layers.arraySize; i++)
+        {
+            var el = layers.GetArrayElementAtIndex(i);
+            if (string.IsNullOrEmpty(el.stringValue))
+            {
+                el.stringValue = layerName;
+                tagManager.ApplyModifiedProperties();
+                return;
+            }
+        }
+        Debug.LogError("[Prologue] Нет свободных слоёв для " + layerName);
+    }
+
+    static void EnsureInBuildSettings(string path)
+    {
+        var list = new List<EditorBuildSettingsScene>(EditorBuildSettings.scenes);
+        foreach (var s in list) if (s.path == path) return;
+        list.Add(new EditorBuildSettingsScene(path, true));
+        EditorBuildSettings.scenes = list.ToArray();
     }
 }
 #endif
