@@ -17,7 +17,8 @@ public class SaveData
 {
     public int version = 1;
     public int slot;
-    [Tooltip("Код сессии: по нему напарник сможет подключиться (онлайн добавим позже)")]
+    public string displayName = "";
+    [Tooltip("Внутренний код сессии для сетевой логики и разработки")]
     public string sessionId = "";
     public string sceneName = "";
     public float playTimeSeconds;

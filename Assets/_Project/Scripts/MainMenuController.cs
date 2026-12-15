@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.InputSystem;
@@ -15,18 +16,24 @@ public class MainMenuController : MonoBehaviour
         public Button cont;
         public Button del;
         public Text delLabel;
+        public Button edit;
+        public Text editLabel;
+        public InputField nameInput;
     }
 
     static readonly Color TextColor = new Color(0.82f, 0.90f, 0.96f);
     static readonly Color SoftColor = new Color(0.60f, 0.72f, 0.82f);
     static readonly Color AccentColor = new Color(1f, 0.80f, 0.50f);
     static Font menuFont;
+    static Font titleFont;
+    static Font boldFont;
 
     Canvas canvas;
     RectTransform uiRoot;
     GameObject mainPanel, playPanel, connectPanel, settingsPanel, currentPanel;
     Text playMessage, connectStatus, volumeText, fullscreenText;
-    InputField codeInput;
+    InputField codeInput, newGameNameInput;
+    const int SlotNameLimit = 16;
     readonly SlotRow[] rows = new SlotRow[SaveSystem.SlotCount];
     int confirmDeleteSlot = -1;
     float confirmDeleteUntil;
@@ -84,14 +91,32 @@ public class MainMenuController : MonoBehaviour
     {
         get
         {
-            if (menuFont == null) menuFont = UIFactory.DefaultFont;
+            if (menuFont == null) menuFont = UIFactory.BodyFont;
             return menuFont;
+        }
+    }
+
+    Font TitleFont
+    {
+        get
+        {
+            if (titleFont == null) titleFont = UIFactory.TitleFont;
+            return titleFont;
+        }
+    }
+
+    Font BoldFont
+    {
+        get
+        {
+            if (boldFont == null) boldFont = UIFactory.BoldFont;
+            return boldFont;
         }
     }
 
     Text StyleMenuText(Text text, int fontSize, Color color, TextAnchor alignment, FontStyle style = FontStyle.Normal)
     {
-        text.font = MenuFont;
+        text.font = style == FontStyle.Bold ? BoldFont : MenuFont;
         text.fontSize = fontSize;
         text.color = color;
         text.alignment = alignment;
@@ -105,6 +130,7 @@ public class MainMenuController : MonoBehaviour
     {
         var title = StyleMenuText(UIFactory.CreateText(uiRoot, "Title", gameTitle, 104, new Color(0.88f, 0.93f, 1f),
             TextAnchor.LowerLeft), 112, new Color(0.86f, 0.93f, 0.98f), TextAnchor.LowerLeft, FontStyle.Bold);
+        title.font = TitleFont;
         UIFactory.Place(title.rectTransform, 0.06f, 0.76f, 0.72f, 0.93f);
         var shadow = title.gameObject.AddComponent<Shadow>();
         shadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
@@ -132,6 +158,7 @@ public class MainMenuController : MonoBehaviour
         {
             var h = UIFactory.CreateText(rt, "Heading", heading, 44, SoftColor, TextAnchor.MiddleLeft, FontStyle.Bold);
             StyleMenuText(h, 48, new Color(0.86f, 0.93f, 0.98f), TextAnchor.MiddleLeft, FontStyle.Bold);
+            h.font = TitleFont;
             var headingShadow = h.gameObject.AddComponent<Shadow>();
             headingShadow.effectColor = new Color(0f, 0f, 0f, 0.85f);
             headingShadow.effectDistance = new Vector2(3f, -3f);
@@ -176,6 +203,7 @@ public class MainMenuController : MonoBehaviour
     {
         var text = button.GetComponent<Text>();
         StyleMenuText(text, 54, new Color(0.86f, 0.93f, 0.98f), TextAnchor.MiddleLeft);
+        text.font = BoldFont;
         text.fontStyle = FontStyle.Normal;
         var shadow = text.gameObject.AddComponent<Shadow>();
         shadow.effectColor = new Color(0f, 0f, 0f, 0.9f);
@@ -191,40 +219,66 @@ public class MainMenuController : MonoBehaviour
 
     void BuildPlayPanel()
     {
-        var rt = CreatePanel("PlayPanel", "ИГРАТЬ", new Vector2(0.06f, 0.04f), new Vector2(0.50f, 0.70f));
+        var rt = CreatePanel("PlayPanel", "ИГРАТЬ", new Vector2(0.16f, 0.04f), new Vector2(0.84f, 0.84f));
         playPanel = rt.gameObject;
 
-        UIFactory.CreateButton(rt, "НОВАЯ ИГРА", 44, OnNewGame, true, 70f);
+        newGameNameInput = UIFactory.CreateInputField(rt, "ИМЯ НОВОЙ ИГРЫ", 30, SlotNameLimit);
+        var newGameNameLayout = newGameNameInput.gameObject.AddComponent<LayoutElement>();
+        newGameNameLayout.preferredHeight = 70f;
+        newGameNameLayout.minHeight = 70f;
+        newGameNameInput.onValueChanged.AddListener(value =>
+        {
+            string clean = SanitizeSlotName(value);
+            if (clean != value) newGameNameInput.text = clean;
+        });
+        var newGame = UIFactory.CreateButton(rt, "НОВАЯ ИГРА", 50, OnNewGame, false, 84f);
+        var newGameLayout = newGame.gameObject.GetComponent<LayoutElement>();
+        newGameLayout.minWidth = 420f;
+        newGameLayout.preferredWidth = 420f;
         for (int i = 0; i < SaveSystem.SlotCount; i++) rows[i] = BuildSlotRow(rt, i);
 
-        playMessage = CreateLayoutText(rt, "Message", "", 24, AccentColor, 40f);
-        UIFactory.CreateButton(rt, "НАЗАД", 40, () => ShowPanel(mainPanel), true, 60f);
+        playMessage = CreateLayoutText(rt, "Message", "", 26, AccentColor, 44f);
+        UIFactory.CreateButton(rt, "НАЗАД", 40, () => ShowPanel(mainPanel), false, 64f);
     }
 
     SlotRow BuildSlotRow(RectTransform parent, int slot)
     {
         var rowRt = UIFactory.CreateRect("Slot" + (slot + 1), parent);
         var le = rowRt.gameObject.AddComponent<LayoutElement>();
-        le.preferredHeight = 100f;
-        le.minHeight = 100f;
+        le.preferredHeight = 122f;
+        le.minHeight = 122f;
 
         var bg = rowRt.gameObject.AddComponent<Image>();
-        bg.color = new Color(0.03f, 0.06f, 0.09f, 0.62f);
+        bg.color = new Color(0.03f, 0.06f, 0.09f, 0.72f);
         bg.raycastTarget = false;
 
         var row = new SlotRow();
-
-        row.info = UIFactory.CreateText(rowRt, "Info", "", 22, TextColor, TextAnchor.MiddleLeft);
-        UIFactory.Place(row.info.rectTransform, 0f, 0f, 0.60f, 1f);
-        row.info.rectTransform.offsetMin = new Vector2(20f, 6f);
-        row.info.rectTransform.offsetMax = new Vector2(0f, -6f);
+        row.info = UIFactory.CreateText(rowRt, "Info", "", 25, TextColor, TextAnchor.MiddleLeft);
+        UIFactory.Place(row.info.rectTransform, 0f, 0f, 0.42f, 1f);
+        row.info.rectTransform.offsetMin = new Vector2(24f, 10f);
+        row.info.rectTransform.offsetMax = new Vector2(-8f, -10f);
 
         int s = slot;
-        row.cont = UIFactory.CreateButton(rowRt, "ПРОДОЛЖИТЬ", 28, () => OnContinue(s), false);
-        UIFactory.Place((RectTransform)row.cont.transform, 0.61f, 0.2f, 0.83f, 0.8f);
+        row.nameInput = UIFactory.CreateInputField(rowRt, "Имя слота", 25, SlotNameLimit);
+        row.nameInput.contentType = InputField.ContentType.Standard;
+        row.nameInput.characterValidation = InputField.CharacterValidation.None;
+        UIFactory.Place(row.nameInput.GetComponent<RectTransform>(), 0.02f, 0.18f, 0.40f, 0.82f);
+        row.nameInput.gameObject.SetActive(false);
+        row.nameInput.onValueChanged.AddListener(value =>
+        {
+            string clean = SanitizeSlotName(value);
+            if (clean != value) row.nameInput.text = clean;
+        });
 
-        row.del = UIFactory.CreateButton(rowRt, "УДАЛИТЬ", 24, () => OnDelete(s), false);
-        UIFactory.Place((RectTransform)row.del.transform, 0.84f, 0.2f, 0.99f, 0.8f);
+        row.edit = UIFactory.CreateButton(rowRt, "ИЗМЕНИТЬ", 22, () => ToggleSlotNameEdit(s), false);
+        UIFactory.Place((RectTransform)row.edit.transform, 0.43f, 0.22f, 0.59f, 0.78f);
+        row.editLabel = row.edit.GetComponent<Text>();
+
+        row.cont = UIFactory.CreateButton(rowRt, "ПРОДОЛЖИТЬ", 22, () => OnContinue(s), false);
+        UIFactory.Place((RectTransform)row.cont.transform, 0.60f, 0.22f, 0.82f, 0.78f);
+
+        row.del = UIFactory.CreateButton(rowRt, "УДАЛИТЬ", 22, () => OnDelete(s), false);
+        UIFactory.Place((RectTransform)row.del.transform, 0.83f, 0.22f, 0.98f, 0.78f);
         row.delLabel = row.del.GetComponent<Text>();
 
         return row;
@@ -232,7 +286,7 @@ public class MainMenuController : MonoBehaviour
 
     void BuildConnectPanel()
     {
-        var rt = CreatePanel("ConnectPanel", "ПОДКЛЮЧИТЬСЯ К ИГРЕ", new Vector2(0.06f, 0.14f), new Vector2(0.46f, 0.68f));
+        var rt = CreatePanel("ConnectPanel", "ПОДКЛЮЧИТЬСЯ К ИГРЕ", new Vector2(0.16f, 0.12f), new Vector2(0.84f, 0.78f));
         connectPanel = rt.gameObject;
 
         CreateLayoutText(rt, "Hint", "Введите код сессии, который виден у напарника в его слоте сохранения.", 26, SoftColor, 80f);
@@ -249,7 +303,7 @@ public class MainMenuController : MonoBehaviour
 
     void BuildSettingsPanel()
     {
-        var rt = CreatePanel("SettingsPanel", "НАСТРОЙКИ", new Vector2(0.06f, 0.04f), new Vector2(0.50f, 0.70f));
+        var rt = CreatePanel("SettingsPanel", "НАСТРОЙКИ", new Vector2(0.16f, 0.04f), new Vector2(0.84f, 0.84f));
         settingsPanel = rt.gameObject;
 
         // Громкость
@@ -271,17 +325,67 @@ public class MainMenuController : MonoBehaviour
         UIFactory.Place((RectTransform)fsButton.transform, 0.50f, 0.1f, 0.78f, 0.9f);
         fullscreenText = fsButton.GetComponent<Text>();
 
-        // Управление
-        string controls =
-            "<b>УПРАВЛЕНИЕ</b>\n" +
-            "Игрок 1: A / D бег, Пробел прыжок, Левый Shift рывок, J удар\n" +
-            "Игрок 2: стрелки влево и вправо бег, стрелка вверх прыжок, Правый Shift рывок, Правый Ctrl или / удар\n" +
-            "Геймпад (игрок 1): левый стик, A прыжок, B рывок, X удар\n" +
-            "Esc: пауза";
-        CreateLayoutText(rt, "Controls", controls, 24, SoftColor, 260f);
+        BuildControlsCard(rt);
 
         UIFactory.CreateButton(rt, "НАЗАД", 40, () => ShowPanel(mainPanel), true, 60f);
         UpdateSettingsTexts();
+    }
+
+    void BuildControlsCard(RectTransform parent)
+    {
+        var card = UIFactory.CreateRect("ControlsCard", parent);
+        var cardLayout = card.gameObject.AddComponent<LayoutElement>();
+        cardLayout.preferredHeight = 390f;
+        cardLayout.minHeight = 390f;
+        var scroll = card.gameObject.AddComponent<ScrollRect>();
+        scroll.horizontal = false;
+        scroll.vertical = true;
+        var viewport = UIFactory.CreateRect("ControlsViewport", card);
+        UIFactory.Stretch(viewport);
+        viewport.gameObject.AddComponent<RectMask2D>();
+        scroll.viewport = viewport;
+        var content = UIFactory.CreateRect("ControlsContent", viewport);
+        content.anchorMin = new Vector2(0f, 1f);
+        content.anchorMax = new Vector2(1f, 1f);
+        content.pivot = new Vector2(0.5f, 1f);
+        content.sizeDelta = new Vector2(0f, 540f);
+        scroll.content = content;
+
+        var title = UIFactory.CreateText(content, "ControlsTitle", "УПРАВЛЕНИЕ", 32, TextColor, TextAnchor.MiddleCenter, FontStyle.Bold);
+        title.font = TitleFont;
+        UIFactory.Place(title.rectTransform, 0.04f, 0.82f, 0.96f, 0.98f);
+
+        string[,] controls =
+        {
+            { "БЕГ", "A / D", "← / →", "ЛЕВЫЙ СТИК" },
+            { "ПРЫЖОК", "ПРОБЕЛ", "↑", "A" },
+            { "РЫВОК", "ЛЕВЫЙ SHIFT", "ПРАВЫЙ SHIFT", "B" },
+            { "УДАР", "J", "CTRL / /", "X" }
+        };
+        string[] headers = { "ДЕЙСТВИЕ", "ИГРОК 1", "ИГРОК 2", "ГЕЙМПАД" };
+        for (int c = 0; c < headers.Length; c++)
+        {
+            var header = UIFactory.CreateText(content, "Header" + c, headers[c], 22, AccentColor, TextAnchor.MiddleCenter, FontStyle.Bold);
+            float x0 = c * 0.25f + 0.01f;
+            float x1 = (c + 1) * 0.25f - 0.01f;
+            UIFactory.Place(header.rectTransform, x0, 0.68f, x1, 0.80f);
+        }
+        for (int r = 0; r < controls.GetLength(0); r++)
+        {
+            var row = UIFactory.CreateRect("ControlRow" + r, content);
+            UIFactory.Place(row, 0.03f, 0.10f + r * 0.15f, 0.97f, 0.23f + r * 0.15f);
+            for (int c = 0; c < 4; c++)
+            {
+                var cell = UIFactory.CreateText(row, "Cell" + c, controls[r, c], 25, TextColor, TextAnchor.MiddleCenter,
+                    c == 0 ? FontStyle.Bold : FontStyle.Normal);
+                UIFactory.Place(cell.rectTransform, c * 0.25f + 0.01f, 0f,
+                    (c + 1) * 0.25f - 0.01f, 1f);
+            }
+        }
+
+        var footer = UIFactory.CreateText(content, "ControlsFooter", "Геймпад: левый стик · A — прыжок · B — рывок · X — удар · Esc — пауза", 20,
+            SoftColor, TextAnchor.MiddleCenter);
+        UIFactory.Place(footer.rectTransform, 0.04f, 0.01f, 0.96f, 0.09f);
     }
 
     // ---------- Панели ----------
@@ -328,19 +432,26 @@ public class MainMenuController : MonoBehaviour
             {
                 row.info.text = "<size=30><b>СЛОТ " + (i + 1) + "</b></size>\nпусто";
                 row.cont.gameObject.SetActive(false);
+                row.edit.gameObject.SetActive(false);
                 row.del.gameObject.SetActive(false);
+                row.nameInput.gameObject.SetActive(false);
             }
             else if (data == null)
             {
                 row.info.text = "<size=30><b>СЛОТ " + (i + 1) + "</b></size>\nсохранение повреждено";
                 row.cont.gameObject.SetActive(false);
+                row.edit.gameObject.SetActive(false);
                 row.del.gameObject.SetActive(true);
+                row.nameInput.gameObject.SetActive(false);
             }
             else
             {
                 row.info.text = FormatSlot(i, data);
                 row.cont.gameObject.SetActive(true);
+                row.edit.gameObject.SetActive(true);
                 row.del.gameObject.SetActive(true);
+                row.nameInput.text = string.IsNullOrEmpty(data.displayName) ? "НОВАЯ ИГРА" : data.displayName;
+                row.nameInput.gameObject.SetActive(false);
             }
 
             row.delLabel.text = confirmDeleteSlot == i ? "ТОЧНО?" : "УДАЛИТЬ";
@@ -351,13 +462,57 @@ public class MainMenuController : MonoBehaviour
     {
         var span = System.TimeSpan.FromSeconds(d.playTimeSeconds);
         string time = string.Format("{0:00}:{1:00}:{2:00}", (int)span.TotalHours, span.Minutes, span.Seconds);
-        string saved = new System.DateTime(d.lastSavedUtcTicks, System.DateTimeKind.Utc)
+        string saved = d.lastSavedUtcTicks == 0 ? "—" : new System.DateTime(d.lastSavedUtcTicks, System.DateTimeKind.Utc)
             .ToLocalTime().ToString("dd.MM.yyyy HH:mm");
-        string abilities = d.dashUnlocked ? "рывок" : "нет";
+        string name = string.IsNullOrEmpty(d.displayName) ? "НОВАЯ ИГРА" : d.displayName;
 
-        return "<size=30><b>СЛОТ " + (index + 1) + " · " + GameSession.SceneDisplayName(d.sceneName) + "</b></size>\n" +
-               "Время игры " + time + " · Способности: " + abilities + "\n" +
-               "Сохранено " + saved + " · Код: " + d.sessionId;
+        return "<size=30><b>" + name + "</b></size>\n" +
+               "Время игры " + time + " · Сохранено " + saved;
+    }
+
+    static string SanitizeSlotName(string value)
+    {
+        if (string.IsNullOrEmpty(value)) return "";
+        var result = new System.Text.StringBuilder();
+        foreach (char c in value)
+        {
+            bool latin = c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z';
+            bool cyrillic = c >= 'А' && c <= 'я' || c == 'Ё' || c == 'ё';
+            bool digit = c >= '0' && c <= '9';
+            if (latin || cyrillic || digit || c == '_' || c == '-' || c == '!' || c == '(' || c == ')')
+                result.Append(c);
+            if (result.Length >= SlotNameLimit) break;
+        }
+        return result.ToString();
+    }
+
+    void ToggleSlotNameEdit(int slot)
+    {
+        var row = rows[slot];
+        if (!SaveSystem.Exists(slot)) return;
+        bool editing = row.nameInput.gameObject.activeSelf;
+        if (editing)
+        {
+            var data = SaveSystem.Load(slot);
+            if (data != null)
+            {
+                string name = SanitizeSlotName(row.nameInput.text).Trim();
+                data.displayName = string.IsNullOrEmpty(name) ? "НОВАЯ ИГРА" : name;
+                SaveSystem.Save(data);
+            }
+            row.nameInput.gameObject.SetActive(false);
+            row.info.gameObject.SetActive(true);
+            row.editLabel.text = "ИЗМЕНИТЬ";
+            RefreshSlots();
+        }
+        else
+        {
+            row.info.gameObject.SetActive(false);
+            row.nameInput.gameObject.SetActive(true);
+            row.nameInput.Select();
+            row.nameInput.ActivateInputField();
+            row.editLabel.text = "СОХРАНИТЬ";
+        }
     }
 
     void OnNewGame()
@@ -375,7 +530,8 @@ public class MainMenuController : MonoBehaviour
         }
 
         string error;
-        if (!GameSession.NewGame(free, out error)) playMessage.text = error;
+        string name = SanitizeSlotName(newGameNameInput.text).Trim();
+        if (!GameSession.NewGame(free, name, out error)) playMessage.text = error;
     }
 
     void OnContinue(int slot)

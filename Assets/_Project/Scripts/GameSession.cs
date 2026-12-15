@@ -14,7 +14,7 @@ public static class GameSession
     // true, если в загруженной сцене нужно расставить игроков по сохранённым позициям
     public static bool RestorePending { get; set; }
 
-    public static bool NewGame(int slot, out string error)
+    public static bool NewGame(int slot, string displayName, out string error)
     {
         error = null;
         if (!Application.CanStreamedLevelBeLoaded(FirstScene))
@@ -26,6 +26,7 @@ public static class GameSession
         var data = new SaveData
         {
             slot = slot,
+            displayName = string.IsNullOrEmpty(displayName) ? "НОВАЯ ИГРА" : displayName,
             sessionId = SaveSystem.NewSessionId(),
             sceneName = FirstScene,
             lastSavedUtcTicks = DateTime.UtcNow.Ticks

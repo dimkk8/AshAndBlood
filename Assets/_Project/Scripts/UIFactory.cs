@@ -7,19 +7,43 @@ using UnityEngine.UI;
 // Набор функций для создания интерфейса кодом (меню, пауза)
 public static class UIFactory
 {
-    static Font font;
+    static Font bodyFont;
+    static Font boldFont;
+    static Font titleFont;
 
-    public static Font DefaultFont
+    public static Font DefaultFont => BodyFont;
+
+    public static Font BodyFont
     {
         get
         {
-            if (font == null)
-            {
-                font = Resources.Load<Font>("Menu/TexgyrebonumRegular");
-                if (font == null) font = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
-            }
-            return font;
+            if (bodyFont == null) bodyFont = LoadFont("Menu/MenuBody");
+            return bodyFont;
         }
+    }
+
+    public static Font BoldFont
+    {
+        get
+        {
+            if (boldFont == null) boldFont = LoadFont("Menu/MenuBodyBold");
+            return boldFont;
+        }
+    }
+
+    public static Font TitleFont
+    {
+        get
+        {
+            if (titleFont == null) titleFont = LoadFont("Menu/MenuTitle");
+            return titleFont;
+        }
+    }
+
+    static Font LoadFont(string path)
+    {
+        var loaded = Resources.Load<Font>(path);
+        return loaded != null ? loaded : Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
     }
 
     public static Canvas CreateCanvas(string name, int sortingOrder)
@@ -105,6 +129,7 @@ public static class UIFactory
     {
         var t = CreateText(parent, "Btn_" + label, label, fontSize, Color.white,
             leftAligned ? TextAnchor.MiddleLeft : TextAnchor.MiddleCenter);
+        t.font = BoldFont;
         t.raycastTarget = true;
 
         var b = t.gameObject.AddComponent<Button>();
@@ -130,6 +155,9 @@ public static class UIFactory
             le.minHeight = layoutHeight;
         }
 
+        var fitter = t.gameObject.AddComponent<ContentSizeFitter>();
+        fitter.horizontalFit = ContentSizeFitter.FitMode.PreferredSize;
+        fitter.verticalFit = ContentSizeFitter.FitMode.Unconstrained;
         t.gameObject.AddComponent<MenuItemFX>();
         return b;
     }

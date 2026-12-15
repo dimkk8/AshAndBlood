@@ -52,6 +52,7 @@ public class PauseMenu : MonoBehaviour
 
         var title = UIFactory.CreateText(box, "Title", "ПАУЗА", 80, new Color(0.88f, 0.93f, 1f),
             TextAnchor.MiddleCenter, FontStyle.Bold);
+        title.font = UIFactory.TitleFont;
         var le = title.gameObject.AddComponent<LayoutElement>();
         le.preferredHeight = 110f;
 
